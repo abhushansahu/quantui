@@ -16,6 +16,33 @@ cargo run
 cargo build --release && ./target/release/quantui
 ```
 
+## Install via Cargo (recommended)
+
+```bash
+# Change into the repo root
+cd /Users/abhoo/Documents/repo/dev/ideation
+
+# Build and install
+cargo install --path .
+```
+
+**What happens**
+
+* Cargo compiles a release‑mode binary (`quantui`) from `src/main.rs`.  
+* The compiled binary is moved to `$HOME/.cargo/bin/quantui`.  
+* On most systems, `$HOME/.cargo/bin` is already in your shell’s `$PATH`, so you can just type:
+
+```bash
+quantui   # launch the app
+```
+
+**Updating**
+
+Whenever you pull new changes or want a fresh build, run:
+
+```bash
+cargo install --path . --force
+
 ## Controls (global)
 
 | Key | Action |
