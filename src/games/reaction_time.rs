@@ -1,11 +1,11 @@
 use crossterm::event::KeyCode;
 use rand::thread_rng;
 use rand::Rng;
-use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::Frame;
 
-use crate::games::{GameAction, SessionResult, draw_help_line};
+use crate::games::{draw_help_line, GameAction, SessionResult};
 
 const TRIALS: u32 = 10;
 
@@ -54,6 +54,10 @@ impl State {
         let mut v = self.samples_ms.clone();
         v.sort_unstable();
         v[v.len() / 2]
+    }
+
+    pub fn needs_animation(&self) -> bool {
+        !self.finished && matches!(self.phase, Phase::Wait)
     }
 
     pub fn tick(&mut self) {

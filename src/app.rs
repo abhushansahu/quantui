@@ -9,6 +9,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use crate::adaptive;
+use crate::analytics::{build_report, ProgressReport};
 use crate::games::{GameAction, GameId, Session};
 use crate::progress_ui::{self, TAB_COUNT};
 use crate::storage::Store;
@@ -32,6 +33,9 @@ pub struct App {
     pub mode_state: ListState,
     pub should_quit: bool,
     pub flash: String,
+    dirty: bool,
+    progress_report: Option<ProgressReport>,
+    picker_items: Vec<String>,
 }
 
 impl App {
@@ -50,7 +54,59 @@ impl App {
             mode_state,
             should_quit: false,
             flash: String::new(),
+            dirty: true,
+            progress_report: None,
+            picker_items: Vec::new(),
         }
+    }
+
+    fn needs_animation(&self) -> bool {
+        matches!(
+            &self.route,
+            Route::Playing {
+                session,
+                ..
+            } if session.needs_animation()
+        )
+    }
+
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    fn refresh_picker_items(&mut self) {
+        self.picker_items = GameId::ALL
+            .iter()
+            .map(|g| {
+                let st = self.store.stats_for(*g);
+                let diff = self.store.effective_difficulty(*g);
+                let trend = adaptive::trend_label(&st.recent_accuracy);
+                format!(
+                    "{} — {} | {:.0}% | {} | best {}",
+                    g.title(),
+                    diff.label(),
+                    st.accuracy_pct(),
+                    trend,
+                    st.best_score
+                )
+            })
+            .collect();
+    }
+
+    fn refresh_progress_report(&mut self) {
+        self.progress_report = Some(build_report(&self.store));
+    }
+
+    fn enter_game_picker(&mut self) {
+        self.refresh_picker_items();
+        self.route = Route::GamePicker;
+        self.mark_dirty();
+    }
+
+    fn enter_progress(&mut self) {
+        self.refresh_progress_report();
+        self.route = Route::Progress { tab: 0, scroll: 0 };
+        self.mark_dirty();
     }
 
     pub fn difficulty_label(&self) -> String {
@@ -64,11 +120,13 @@ impl App {
     pub fn cycle_manual_difficulty(&mut self) {
         if self.store.settings.adaptive_enabled {
             self.flash = "Disable adaptive (main menu) to set manual difficulty".into();
+            self.mark_dirty();
             return;
         }
         self.store.settings.difficulty = (self.store.settings.difficulty + 1) % 3;
         self.store.save();
         self.flash = format!("Manual: {}", self.store.manual_difficulty().label());
+        self.mark_dirty();
     }
 
     pub fn toggle_adaptive(&mut self) {
@@ -81,6 +139,7 @@ impl App {
                 self.store.manual_difficulty().label()
             )
         };
+        self.mark_dirty();
     }
 
     pub fn run(
@@ -89,19 +148,37 @@ impl App {
     ) -> io::Result<()> {
         let mut last_tick = Instant::now();
         loop {
-            terminal.draw(|f| self.draw(f))?;
+            if self.needs_animation() {
+                terminal.draw(|f| self.draw(f))?;
+                self.dirty = false;
 
-            let timeout = TICK.saturating_sub(last_tick.elapsed());
-            if event::poll(timeout)? {
-                if let Event::Key(key) = event::read()? {
-                    if key.kind == KeyEventKind::Press {
-                        self.on_key(key.code);
+                let timeout = TICK.saturating_sub(last_tick.elapsed());
+                if event::poll(timeout)? {
+                    if let Event::Key(key) = event::read()? {
+                        if key.kind == KeyEventKind::Press {
+                            self.on_key(key.code);
+                        }
                     }
                 }
-            }
-            if last_tick.elapsed() >= TICK {
-                self.tick();
-                last_tick = Instant::now();
+                if last_tick.elapsed() >= TICK {
+                    self.tick();
+                    last_tick = Instant::now();
+                    if !self.needs_animation() {
+                        self.mark_dirty();
+                    }
+                }
+            } else {
+                if self.dirty {
+                    terminal.draw(|f| self.draw(f))?;
+                    self.dirty = false;
+                }
+                if event::poll(Duration::MAX)? {
+                    if let Event::Key(key) = event::read()? {
+                        if key.kind == KeyEventKind::Press {
+                            self.on_key(key.code);
+                        }
+                    }
+                }
             }
             if self.should_quit {
                 break;
@@ -122,7 +199,10 @@ impl App {
     fn on_key(&mut self, code: KeyCode) {
         if let Route::Playing { id, session } = &mut self.route {
             match session.on_key(code) {
-                GameAction::Continue => return,
+                GameAction::Continue => {
+                    self.mark_dirty();
+                    return;
+                }
                 GameAction::Exit(result) => {
                     let level = self.store.effective_level(*id);
                     let acc_msg = self.store.record(
@@ -138,7 +218,7 @@ impl App {
                         self.store.effective_level(*id),
                     );
                     self.flash = format!("{} | {} | {}", result.summary, acc_msg, hint);
-                    self.route = Route::GamePicker;
+                    self.enter_game_picker();
                 }
             }
             return;
@@ -159,6 +239,7 @@ impl App {
                 KeyCode::Char('q') | KeyCode::Esc => self.route = Route::MainMenu,
                 _ => {}
             }
+            self.mark_dirty();
             return;
         }
 
@@ -176,14 +257,15 @@ impl App {
                 Route::Playing { .. } => {}
             },
             KeyCode::Char('?') => self.route = Route::Help,
-            KeyCode::Char('p') => self.route = Route::Progress { tab: 0, scroll: 0 },
+            KeyCode::Char('p') => self.enter_progress(),
             KeyCode::Char('a') => self.toggle_adaptive(),
             KeyCode::Char('d') => self.cycle_manual_difficulty(),
             KeyCode::Up | KeyCode::Char('k') => self.move_sel(-1),
             KeyCode::Down | KeyCode::Char('j') => self.move_sel(1),
             KeyCode::Enter => self.confirm(),
-            _ => {}
+            _ => return,
         }
+        self.mark_dirty();
     }
 
     fn move_sel(&mut self, delta: i8) {
@@ -206,12 +288,12 @@ impl App {
     fn confirm(&mut self) {
         match &self.route {
             Route::MainMenu => match self.menu_state.selected().unwrap_or(0) {
-                0 => self.route = Route::GamePicker,
-                1 => self.route = Route::Progress { tab: 0, scroll: 0 },
+                0 => self.enter_game_picker(),
+                1 => self.enter_progress(),
                 2 => self.toggle_adaptive(),
                 3 => self.cycle_manual_difficulty(),
                 4 => self.should_quit = true,
-                _ => {}
+                _ => return,
             },
             Route::GamePicker => {
                 let idx = self.picker_state.selected().unwrap_or(0);
@@ -227,8 +309,9 @@ impl App {
                 self.start_game(*game, mode);
             }
             Route::Help => self.route = Route::MainMenu,
-            Route::Progress { .. } | Route::Playing { .. } => {}
+            Route::Progress { .. } | Route::Playing { .. } => return,
         }
+        self.mark_dirty();
     }
 
     fn start_game(&mut self, game: GameId, sub_mode: u8) {
@@ -236,6 +319,7 @@ impl App {
         let session = Session::new(game, diff, sub_mode);
         self.route = Route::Playing { id: game, session };
         self.flash = format!("{} @ {}", game.title(), diff.label());
+        self.mark_dirty();
     }
 
     pub fn draw(&mut self, f: &mut Frame) {
@@ -275,7 +359,10 @@ impl App {
             }
             Route::Help => self.draw_help(f, chunks[1]),
             Route::Progress { tab, scroll } => {
-                progress_ui::draw_progress(f, chunks[1], &self.store, *tab, *scroll);
+                let report = self
+                    .progress_report
+                    .get_or_insert_with(|| build_report(&self.store));
+                progress_ui::draw_progress(f, chunks[1], report, &self.store, *tab, *scroll);
             }
             Route::ModePicker { .. } => self.draw_modes(f, chunks[1]),
             Route::GamePicker => self.draw_picker(f, chunks[1]),
@@ -317,29 +404,20 @@ impl App {
     }
 
     fn draw_picker(&mut self, f: &mut Frame, area: ratatui::layout::Rect) {
-        let items: Vec<ListItem> = GameId::ALL
-            .iter()
-            .map(|g| {
-                let st = self.store.stats_for(*g);
-                let diff = self.store.effective_difficulty(*g);
-                let trend = adaptive::trend_label(&st.recent_accuracy);
-                ListItem::new(format!(
-                    "{} — {} | {:.0}% | {} | best {}",
-                    g.title(),
-                    diff.label(),
-                    st.accuracy_pct(),
-                    trend,
-                    st.best_score
-                ))
-            })
-            .collect();
-        let list = List::new(items)
-            .block(
-                Block::default()
-                    .title("13 assessments (difficulty = your adaptive level)")
-                    .borders(Borders::ALL),
-            )
-            .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+        if self.picker_items.is_empty() {
+            self.refresh_picker_items();
+        }
+        let list = List::new(
+            self.picker_items
+                .iter()
+                .map(|label| ListItem::new(label.as_str())),
+        )
+        .block(
+            Block::default()
+                .title("13 assessments (difficulty = your adaptive level)")
+                .borders(Borders::ALL),
+        )
+        .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
         f.render_stateful_widget(list, area, &mut self.picker_state);
     }
 

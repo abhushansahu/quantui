@@ -1,12 +1,12 @@
 use crossterm::event::KeyCode;
 use rand::thread_rng;
-use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::Frame;
 
-use crate::games::{GameAction, SessionResult, draw_help_line};
+use crate::games::{draw_help_line, GameAction, SessionResult};
 use crate::math::{self, ArithmeticProblem, Difficulty};
 use crate::storage::Store;
 
@@ -121,6 +121,10 @@ impl State {
             "Done — score {} ({}/{})",
             self.score, self.correct, self.attempts
         );
+    }
+
+    pub fn needs_animation(&self) -> bool {
+        !self.finished && self.per_question_ms > 0
     }
 
     pub fn tick(&mut self) {
@@ -254,11 +258,7 @@ impl State {
             eff.label()
         );
         f.render_widget(Paragraph::new(stats), chunks[2]);
-        draw_help_line(
-            f,
-            chunks[3],
-            "digits + Enter  |  q end session",
-        );
+        draw_help_line(f, chunks[3], "digits + Enter  |  q end session");
     }
 }
 

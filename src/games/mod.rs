@@ -13,8 +13,8 @@ pub mod spot_switch;
 pub mod tower_hanoi;
 
 use crossterm::event::KeyCode;
-use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::Frame;
 
 use crate::math::Difficulty;
 use crate::storage::Store;
@@ -193,6 +193,19 @@ impl Session {
             Self::PercentagePro(s) => s.on_key(code),
             Self::EightyInEight(s) => s.on_key(code),
             Self::Approximation(s) => s.on_key(code),
+        }
+    }
+
+    pub fn needs_animation(&self) -> bool {
+        match self {
+            Self::Arithmetic(s) => s.needs_animation(),
+            Self::Approximation(s) => s.needs_animation(),
+            Self::EightyInEight(s) => s.needs_animation(),
+            Self::ArrowStorm(s) => s.needs_animation(),
+            Self::ReactionTime(s) => s.needs_animation(),
+            Self::MemoryGrid(s) => s.needs_animation(),
+            Self::SpotSwitch(s) => s.needs_animation(),
+            _ => false,
         }
     }
 

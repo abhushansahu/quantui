@@ -1,11 +1,11 @@
 use crossterm::event::KeyCode;
 use rand::thread_rng;
 use rand::Rng;
-use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::Frame;
 
-use crate::games::{GameAction, SessionResult, draw_help_line};
+use crate::games::{draw_help_line, GameAction, SessionResult};
 use crate::math::Difficulty;
 
 const SIZE: usize = 5;
@@ -121,6 +121,10 @@ impl State {
         } else {
             self.new_round();
         }
+    }
+
+    pub fn needs_animation(&self) -> bool {
+        !self.finished && self.phase == Phase::Show
     }
 
     pub fn tick(&mut self) {

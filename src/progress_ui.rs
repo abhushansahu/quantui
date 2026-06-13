@@ -1,9 +1,9 @@
-use ratatui::text::Line;
-use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
+use ratatui::Frame;
 
-use crate::analytics::{build_report, ProgressReport};
+use crate::analytics::ProgressReport;
 use crate::storage::Store;
 
 pub const TAB_COUNT: usize = 4;
@@ -21,12 +21,12 @@ pub fn tab_title(i: usize) -> &'static str {
 pub fn draw_progress(
     f: &mut Frame,
     area: Rect,
+    report: &ProgressReport,
     store: &Store,
     tab: usize,
     scroll: u16,
 ) {
-    let report = build_report(store);
-    let lines = lines_for_tab(&report, store, tab);
+    let lines = lines_for_tab(report, store, tab);
     let block = Block::default()
         .title(format!(
             "Progress — {} ({}/{}) | j/k tab  ↑↓ scroll",
@@ -42,7 +42,10 @@ pub fn draw_progress(
         .map(Line::from)
         .collect();
 
-    f.render_widget(Paragraph::new(text).block(block).wrap(Wrap { trim: false }), area);
+    f.render_widget(
+        Paragraph::new(text).block(block).wrap(Wrap { trim: false }),
+        area,
+    );
 }
 
 fn lines_for_tab(report: &ProgressReport, store: &Store, tab: usize) -> Vec<String> {
@@ -106,7 +109,10 @@ fn coaching_lines(report: &ProgressReport) -> Vec<String> {
 }
 
 fn history_lines(report: &ProgressReport) -> Vec<String> {
-    let mut out = vec![String::new(), "=== RECENT SESSIONS (newest first) ===".into()];
+    let mut out = vec![
+        String::new(),
+        "=== RECENT SESSIONS (newest first) ===".into(),
+    ];
     if report.recent_sessions.is_empty() {
         out.push("No sessions logged.".into());
     } else {

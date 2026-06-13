@@ -1,12 +1,12 @@
 use crossterm::event::KeyCode;
 use rand::thread_rng;
-use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::Frame;
 
-use crate::games::{GameAction, SessionResult, draw_help_line};
+use crate::games::{draw_help_line, GameAction, SessionResult};
 use crate::math::{self, ArithmeticProblem, Difficulty};
 
 const TOTAL: u32 = 80;
@@ -61,14 +61,16 @@ impl State {
         }
     }
 
+    pub fn needs_animation(&self) -> bool {
+        !self.finished
+    }
+
     pub fn tick(&mut self) {
         if !self.finished && now_ms() >= self.end_ms {
             self.finished = true;
             self.message = format!(
                 "Time! {}/{} on {} answered",
-                self.correct,
-                self.attempts,
-                self.index
+                self.correct, self.attempts, self.index
             );
         }
     }
