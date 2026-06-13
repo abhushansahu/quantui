@@ -5,7 +5,7 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::Frame;
 
-use crate::games::{draw_help_line, GameAction, SessionResult};
+use crate::games::{draw_help_line, next_decisecond, EventWait, GameAction, SessionResult};
 use crate::math::Difficulty;
 
 const ROUNDS: u32 = 25;
@@ -84,8 +84,12 @@ impl State {
         }
     }
 
-    pub fn needs_animation(&self) -> bool {
-        !self.finished
+    pub fn event_wait(&self) -> EventWait {
+        if self.finished {
+            EventWait::Input
+        } else {
+            EventWait::Until(next_decisecond(self.deadline_ms))
+        }
     }
 
     pub fn tick(&mut self) {

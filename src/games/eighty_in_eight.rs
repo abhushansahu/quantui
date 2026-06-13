@@ -6,7 +6,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::Frame;
 
-use crate::games::{draw_help_line, GameAction, SessionResult};
+use crate::games::{draw_help_line, next_whole_second, EventWait, GameAction, SessionResult};
 use crate::math::{self, ArithmeticProblem, Difficulty};
 
 const TOTAL: u32 = 80;
@@ -61,8 +61,12 @@ impl State {
         }
     }
 
-    pub fn needs_animation(&self) -> bool {
-        !self.finished
+    pub fn event_wait(&self) -> EventWait {
+        if self.finished {
+            EventWait::Input
+        } else {
+            EventWait::Until(next_whole_second(self.end_ms))
+        }
     }
 
     pub fn tick(&mut self) {

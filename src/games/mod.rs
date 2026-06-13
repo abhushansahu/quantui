@@ -12,12 +12,57 @@ pub mod reaction_time;
 pub mod spot_switch;
 pub mod tower_hanoi;
 
+use std::time::{Duration, Instant};
+
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::Frame;
 
 use crate::math::Difficulty;
 use crate::storage::Store;
+
+/// How the main loop should wait for the next frame or input.
+#[derive(Clone, Copy, Debug)]
+pub enum EventWait {
+    /// Block until keyboard input; no periodic wake-ups.
+    Input,
+    /// Sleep until this instant, then run `tick()` (display may change at deadline).
+    Until(Instant),
+}
+
+pub(crate) fn instant_at_ms(ms: u128) -> Instant {
+    let left = ms.saturating_sub(now_ms());
+    Instant::now() + Duration::from_millis(left.min(u128::from(u64::MAX)) as u64)
+}
+
+/// Next wake-up when a `{:.1}s` timer display would change.
+pub(crate) fn next_decisecond(deadline_ms: u128) -> Instant {
+    let left = deadline_ms.saturating_sub(now_ms());
+    if left == 0 {
+        return Instant::now();
+    }
+    let rem = left % 100;
+    let wait_ms = if rem == 0 { 100 } else { rem };
+    Instant::now() + Duration::from_millis(wait_ms as u64)
+}
+
+/// Next wake-up when a `{:.0}s` timer display would change.
+pub(crate) fn next_whole_second(deadline_ms: u128) -> Instant {
+    let left = deadline_ms.saturating_sub(now_ms());
+    if left == 0 {
+        return Instant::now();
+    }
+    let rem = left % 1000;
+    let wait_ms = if rem == 0 { 1000 } else { rem };
+    Instant::now() + Duration::from_millis(wait_ms.min(left) as u64)
+}
+
+pub(crate) fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameId {
@@ -196,16 +241,16 @@ impl Session {
         }
     }
 
-    pub fn needs_animation(&self) -> bool {
+    pub fn event_wait(&self) -> EventWait {
         match self {
-            Self::Arithmetic(s) => s.needs_animation(),
-            Self::Approximation(s) => s.needs_animation(),
-            Self::EightyInEight(s) => s.needs_animation(),
-            Self::ArrowStorm(s) => s.needs_animation(),
-            Self::ReactionTime(s) => s.needs_animation(),
-            Self::MemoryGrid(s) => s.needs_animation(),
-            Self::SpotSwitch(s) => s.needs_animation(),
-            _ => false,
+            Self::Arithmetic(s) => s.event_wait(),
+            Self::Approximation(s) => s.event_wait(),
+            Self::EightyInEight(s) => s.event_wait(),
+            Self::ArrowStorm(s) => s.event_wait(),
+            Self::ReactionTime(s) => s.event_wait(),
+            Self::MemoryGrid(s) => s.event_wait(),
+            Self::SpotSwitch(s) => s.event_wait(),
+            _ => EventWait::Input,
         }
     }
 

@@ -5,7 +5,7 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::Frame;
 
-use crate::games::{draw_help_line, GameAction, SessionResult};
+use crate::games::{draw_help_line, instant_at_ms, EventWait, GameAction, SessionResult};
 
 const TRIALS: u32 = 10;
 
@@ -56,8 +56,12 @@ impl State {
         v[v.len() / 2]
     }
 
-    pub fn needs_animation(&self) -> bool {
-        !self.finished && matches!(self.phase, Phase::Wait)
+    pub fn event_wait(&self) -> EventWait {
+        if !self.finished && matches!(self.phase, Phase::Wait) && self.go_at > 0 {
+            EventWait::Until(instant_at_ms(self.go_at))
+        } else {
+            EventWait::Input
+        }
     }
 
     pub fn tick(&mut self) {

@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 
 use crate::adaptive;
 use crate::analytics::{build_report, ProgressReport};
-use crate::games::{GameAction, GameId, Session};
+use crate::games::{EventWait, GameAction, GameId, Session};
 use crate::progress_ui::{self, TAB_COUNT};
 use crate::storage::Store;
 
-const TICK: Duration = Duration::from_millis(50);
+const MAX_POLL: Duration = Duration::from_secs(3600);
 
 pub enum Route {
     MainMenu,
@@ -60,14 +60,19 @@ impl App {
         }
     }
 
-    fn needs_animation(&self) -> bool {
-        matches!(
-            &self.route,
-            Route::Playing {
-                session,
-                ..
-            } if session.needs_animation()
-        )
+    fn event_wait(&self) -> EventWait {
+        match &self.route {
+            Route::Playing { session, .. } => session.event_wait(),
+            _ => EventWait::Input,
+        }
+    }
+
+    fn handle_event(&mut self, event: Event) {
+        match event {
+            Event::Key(key) if key.kind == KeyEventKind::Press => self.on_key(key.code),
+            Event::Resize(_, _) => self.mark_dirty(),
+            _ => {}
+        }
     }
 
     fn mark_dirty(&mut self) {
@@ -146,40 +151,32 @@ impl App {
         &mut self,
         terminal: &mut ratatui::Terminal<CrosstermBackend<io::Stdout>>,
     ) -> io::Result<()> {
-        let mut last_tick = Instant::now();
         loop {
-            if self.needs_animation() {
+            if self.dirty {
                 terminal.draw(|f| self.draw(f))?;
                 self.dirty = false;
+            }
 
-                let timeout = TICK.saturating_sub(last_tick.elapsed());
-                if event::poll(timeout)? {
-                    if let Event::Key(key) = event::read()? {
-                        if key.kind == KeyEventKind::Press {
-                            self.on_key(key.code);
-                        }
-                    }
+            match self.event_wait() {
+                EventWait::Input => {
+                    self.handle_event(event::read()?);
                 }
-                if last_tick.elapsed() >= TICK {
-                    self.tick();
-                    last_tick = Instant::now();
-                    if !self.needs_animation() {
+                EventWait::Until(deadline) => {
+                    let timeout = deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(MAX_POLL);
+                    if timeout.is_zero() {
+                        self.tick();
+                        self.mark_dirty();
+                    } else if event::poll(timeout)? {
+                        self.handle_event(event::read()?);
+                    } else {
+                        self.tick();
                         self.mark_dirty();
                     }
                 }
-            } else {
-                if self.dirty {
-                    terminal.draw(|f| self.draw(f))?;
-                    self.dirty = false;
-                }
-                if event::poll(Duration::MAX)? {
-                    if let Event::Key(key) = event::read()? {
-                        if key.kind == KeyEventKind::Press {
-                            self.on_key(key.code);
-                        }
-                    }
-                }
             }
+
             if self.should_quit {
                 break;
             }
@@ -316,7 +313,10 @@ impl App {
 
     fn start_game(&mut self, game: GameId, sub_mode: u8) {
         let diff = self.store.effective_difficulty(game);
-        let session = Session::new(game, diff, sub_mode);
+        let mut session = Session::new(game, diff, sub_mode);
+        if let Session::ReactionTime(s) = &mut session {
+            s.ensure_started();
+        }
         self.route = Route::Playing { id: game, session };
         self.flash = format!("{} @ {}", game.title(), diff.label());
         self.mark_dirty();
