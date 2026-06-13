@@ -1,11 +1,11 @@
 use crossterm::event::KeyCode;
 use rand::thread_rng;
 use rand::Rng;
-use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::Frame;
 
-use crate::games::{GameAction, SessionResult, draw_help_line};
+use crate::games::{draw_help_line, GameAction, SessionResult};
 use crate::math::Difficulty;
 
 const SIZE: usize = 6;
@@ -99,7 +99,11 @@ impl State {
             self.correct += 1;
             self.message = "Found it!".into();
         } else {
-            self.message = format!("Wrong — cell ({}, {})", self.switched / SIZE, self.switched % SIZE);
+            self.message = format!(
+                "Wrong — cell ({}, {})",
+                self.switched / SIZE,
+                self.switched % SIZE
+            );
         }
         self.round += 1;
         if self.round >= ROUNDS {
@@ -107,6 +111,10 @@ impl State {
         } else {
             self.new_round();
         }
+    }
+
+    pub fn needs_animation(&self) -> bool {
+        !self.finished && matches!(self.phase, Phase::Preview)
     }
 
     pub fn tick(&mut self) {

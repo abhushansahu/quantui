@@ -1,11 +1,11 @@
 use crossterm::event::KeyCode;
 use rand::thread_rng;
 use rand::Rng;
-use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::Frame;
 
-use crate::games::{GameAction, SessionResult, draw_help_line};
+use crate::games::{draw_help_line, GameAction, SessionResult};
 use crate::math::Difficulty;
 
 const ROUNDS: u32 = 25;
@@ -84,6 +84,10 @@ impl State {
         }
     }
 
+    pub fn needs_animation(&self) -> bool {
+        !self.finished
+    }
+
     pub fn tick(&mut self) {
         if self.finished {
             return;
@@ -146,7 +150,11 @@ impl State {
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(6), Constraint::Length(1)])
             .split(area);
-        let arrow = if self.direction == "LEFT" { "←←←" } else { "→→→" };
+        let arrow = if self.direction == "LEFT" {
+            "←←←"
+        } else {
+            "→→→"
+        };
         let left = self.deadline_ms.saturating_sub(now_ms());
         let text = format!(
             "Arrow Storm — {}/{}\n\nWord:  {}     Arrow: {}\n\n{}\n\n{:.1}s  |  {}",
@@ -154,7 +162,11 @@ impl State {
             ROUNDS,
             self.label,
             arrow,
-            if self.congruent { "congruent" } else { "INCONGRUENT" },
+            if self.congruent {
+                "congruent"
+            } else {
+                "INCONGRUENT"
+            },
             left as f64 / 1000.0,
             self.message
         );
